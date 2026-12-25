@@ -1,0 +1,93 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{soul}
+\sethlcolor{yellow}
+
+\begin{document}
+
+\title{A Semi-Supervised Hybrid Gaussian HMM--SVM Framework for Automatic Stuttering Sub-Type Detection from Speech}
+
+\author{\IEEEauthorblockN{[Author Details Pending Original Manuscript Source]}
+\IEEEauthorblockA{SCOPES-2027 Submission ID: 606 (Revised Draft)}}
+
+\maketitle
+
+\begin{abstract}
+Automatic detection and sub-type classification of stuttered speech remain challenging due to scarce segment-level clinical annotations and strong inter-speaker acoustic variability. This paper presents a hybrid framework combining a 53-dimensional acoustic representation, a 6-state diagonal-covariance Gaussian Hidden Markov Model (HMM), and a Support Vector Machine (SVM) trained on a 59-dimensional fused representation (53 acoustic features plus 6 HMM state posterior probabilities) across six classes: \textit{Fluent Speech}, \textit{Block}, \textit{Prolongation}, \textit{Sound Repetition}, \textit{Word Repetition}, and \textit{Interjection}. \hl{In response to SCOPES-2027 peer review, we conducted a forensic audit of the original implementation and identified critical methodological issues behind the previously reported 89.1\% accuracy: (i) segment-level random splitting of 50\%-overlapping 3.0\,s windows, (ii) full-dataset fitting of the HMM and Z-score pseudo-labeler prior to splitting, (iii) circular evaluation against heuristic pseudo-labels derived from the SVM's own acoustic inputs, and (iv) domain confounding across heterogeneous recording sources. We re-engineered the pipeline to enforce strict speaker-independent partitioning, train-only feature scaling, train-only HMM fitting, train-only Z-score normalization, speaker-level cluster bootstrap confidence intervals, probability calibration (ECE), and controlled ablation, baseline, sensitivity, and perturbation suites. Because raw audio files and expert Speech-Language Pathologist (SLP) annotations are not yet populated in the repository, speaker-independent numerical re-evaluation and clinical validation remain explicitly pending, and all clinical diagnostic claims are moderated accordingly.}
+\end{abstract}
+
+\begin{IEEEkeywords}
+Stuttering sub-type detection, Gaussian Hidden Markov Model, Support Vector Machine, semi-supervised learning, speaker-independent evaluation, pseudo-label validation.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\hl{Automatic assessment of developmental stuttering requires distinguishing fluent speech from specific disfluency sub-types—namely blocks, prolongations, sound repetitions, word repetitions, and interjections—rather than merely performing coarse binary fluency detection.} While deep end-to-end architectures demand large, segment-level annotated corpora, clinical speech datasets with fine-grained disfluency timestamps remain small and costly to curate.
+
+To mitigate annotation scarcity, our framework pairs a 53-dimensional frame-aggregated acoustic descriptor with a Gaussian HMM whose Forward--Backward state posteriors capture sequential context across 3.0\,s windows (1.5\,s hop), feeding a 59-dimensional vector to an SVM classifier. \hl{Following SCOPES-2027 reviewer feedback, this revision contributes: (1) a transparent forensic audit of the original 89.1\% pseudo-label agreement baseline across 5,060 segments; (2) a modular, leakage-free speaker-independent pipeline enforcing train-only scaling, HMM fitting, and pseudo-label normalization; (3) an explicit blind SLP annotation protocol for clinical ground-truth validation; and (4) reproducible experimental harnesses for ablations ($K \in \{2,4,6,8\}$), baselines, multi-seed speaker cross-validation, pseudo-label sensitivity, noise/boundary perturbations, calibration (ECE), and deployment profiling.}
+
+\section{Corpus Audit and Composition}
+\hl{Audit of the committed model artifacts (\texttt{models/svm\_model.pkl}, \texttt{models/label\_encoder.pkl}) and result visualizations (\texttt{output/class\_distribution.png}, \texttt{output/segment\_predictions.png}) established that the baseline corpus comprised 5,060 segments (3.0\,s windows, 50\% overlap after \texttt{librosa.effects.split} VAD at \texttt{top\_db}=25) across approximately 41 source recordings:}
+\begin{itemize}
+    \item \textbf{Fluent-folder sources (3,030 segments, 59.9\%):} English-fluency YouTube recordings and personal \texttt{.m4a} voice memos.
+    \item \textbf{Stutter-folder sources (2,030 segments, 40.1\%):} Ten UCLASS-format clinical \texttt{.wav} recordings (8 unique \texttt{M\_XXXX} speaker IDs, with \texttt{M\_0121} and \texttt{M\_0553} recorded at multiple ages), two podcast \texttt{.mp3} files (one file alone exceeding 1,000 segments), and split WhatsApp \texttt{.mp3} clips.
+\end{itemize}
+\hl{Notably, the codebase models six classes---\textit{Fluent Speech} (3,030), \textit{Block} (606), \textit{Interjection} (464), \textit{Word Repetition} (344), \textit{Prolongation} (322), and \textit{Sound Repetition} (294)---with no \textit{Revisions} class. Moreover, fluent vs.\ stuttered categories originate from distinct media channels, creating recording-condition confounding that requires speaker- and condition-stratified analysis.}
+
+\section{Methodology}
+\subsection{Acoustic Feature Representation (53-D)}
+Audio is standardized to mono 16\,kHz, peak-normalized to $[-1, 1]$, VAD-filtered, and windowed into 3.0\,s segments (1.5\,s hop). Each segment yields 53 features: 13 MFCC means, 13 $\Delta$-MFCC means, 13 $\Delta^2$-MFCC means, plus mean and standard deviation of $F_0$ (pYIN, C2--C7), RMS energy, zero-crossing rate (ZCR), spectral centroid, spectral bandwidth, spectral flatness, and spectral rolloff.
+
+\subsection{Leakage-Free Gaussian HMM (R1.3)}
+\hl{In the original implementation, a 6-state diagonal-covariance \texttt{GaussianHMM} (\texttt{init\_params='stmc'}, \texttt{n\_iter}=150, \texttt{tol}=$10^{-4}$, stopping at 35 EM iterations) was fitted on unscaled features across all 5,060 segments prior to splitting. In the revised architecture (\texttt{src/hmm/model.py}), a \texttt{StandardScaler} and \texttt{GaussianHMM} are fitted strictly on training speakers' contiguous recording sequences, preventing scale dominance and test leakage. Held-out sequences are transformed without updating scaler or HMM parameters, yielding normalized state posteriors $P(z_t = k \mid \mathbf{X}_{\text{seq}})$ for $K \in \{2,4,6,8\}$.}
+
+\subsection{Z-Score Pseudo-Labeling and SLP Validation (R1.1, R2.4)}
+Segments from fluent recordings are labeled \textit{Fluent Speech}. Stuttered-recording segments are scored via Z-normalized scalar features ($\mu,\sigma$ \hl{now fitted strictly on training stutter segments}):
+\begin{align}
+S_{\text{Block}} &= -z(\bar{E}) - z(\sigma_E), \\
+S_{\text{Prolongation}} &= -z(\sigma_{F_0}) + z(\bar{E}), \\
+S_{\text{SoundRep}} &= z(\sigma_{\text{ZCR}}) + z(\sigma_E), \\
+S_{\text{WordRep}} &= z(\overline{|\Delta\text{MFCC}|}) + z(\sigma_{\text{rolloff}}), \\
+S_{\text{Interjection}} &= -z(\sigma_{\text{BW}}) - z(\sigma_{\text{flat}}).
+\end{align}
+\hl{Crucially, the HMM Viterbi state sequence is not used for pseudo-labeling. To address unverified heuristic noise, we added margin-based abstention (\texttt{'Ambiguous'}) and a blind two-SLP annotation protocol (\texttt{docs/ANNOTATION\_PROTOCOL.md}) measuring Cohen's $\kappa$ and per-class F1 against clinical ground truth.}
+
+\subsection{Speaker-Independent Evaluation Protocol (R1.2, R1.4)}
+\hl{All train/test splits and CV folds use \texttt{StratifiedGroupKFold} / \texttt{GroupShuffleSplit} grouped by parsed speaker ID and chunked recording group, enforced by runtime assertions (\texttt{verify\_no\_leakage}). Performance is reported via per-class P/R/F1, Macro F1, Weighted F1, speaker-level cluster bootstrap 95\% CIs, Expected Calibration Error (ECE), and per-segment inference latency (mean, median, p95).}
+
+\section{Forensic Verification of Baseline Results (R1.5)}
+\hl{Table~\ref{tab:forensic} reproduces the exact per-class breakdown derived from the committed 20\% test confusion matrix ($N_{\text{test}}=1,012$, \texttt{output/confusion\_matrix.png}). While overall accuracy is $902/1012 = 89.13\%$ (weighted F1 = 0.893), Macro F1 is 0.777 because \textit{Word Repetition} achieves only 0.449 F1. Crucially, this 89.1\% figure measures \textbf{pseudo-label agreement under overlapping segment-level splitting and full-dataset HMM/Z-score leakage}, not clinical ground-truth accuracy.}
+
+\begin{table}[t]
+\centering
+\caption{Forensic Audit of Committed Baseline Confusion Matrix ($N_{\text{test}}=1,012$; Leaked Segment Split, Pseudo-Label Agreement Only)}
+\label{tab:forensic}
+\begin{tabular}{lcccc}
+\toprule
+Class & Precision & Recall & F1-Score & Support \\
+\midrule
+Fluent Speech & 0.992 & 0.979 & 0.985 & 606 \\
+Block & 0.875 & 0.810 & 0.841 & 121 \\
+Interjection & 0.793 & 0.946 & 0.863 & 93 \\
+Prolongation & 0.810 & 0.734 & 0.771 & 64 \\
+Sound Repetition & 0.782 & 0.729 & 0.754 & 59 \\
+Word Repetition & 0.423 & 0.478 & 0.449 & 69 \\
+\midrule
+\textbf{Macro Average} & \textbf{0.779} & \textbf{0.779} & \textbf{0.777} & 1,012 \\
+\textbf{Weighted Average} & \textbf{0.897} & \textbf{0.891} & \textbf{0.893} & 1,012 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Pending Revised Experimental Suite}
+\hl{All revised speaker-independent experiments—(i) multi-seed speaker-grouped CV, (ii) ablations across acoustic-only, HMM-only, hybrid, and $K \in \{2,4,6,8\}$, (iii) baseline comparisons including frozen Wav2Vec2 embeddings, (iv) pseudo-label weight/margin sensitivity, and (v) SNR noise and boundary-shift robustness with ECE and latency profiling—are implemented and verified via 14 \texttt{pytest} tests. Execution on the real corpus awaits restoration of the \texttt{data/} audio archive and SLP ground-truth labels (\texttt{data/expert\_annotations.csv}).}
+
+\section{Limitations and Clinical Scope}
+\hl{This study has four key limitations: (1) absence of verified SLP segment-level annotations prevents clinical ground-truth claims; (2) heterogeneous recording channels confound fluent vs.\ stuttered audio; (3) podcast episodes contribute disproportionate segment volume from few speakers; and (4) single-corpus evaluation precludes cross-corpus generalization claims. Accordingly, the framework is strictly a research prototype unsuitable for clinical diagnosis, tele-therapy, or continuous clinical monitoring without prospective clinical validation.}
+
+\section{Conclusion}
+\hl{We audited, refactored, and hardened the hybrid Gaussian HMM--SVM stuttering sub-type pipeline against data leakage, unscaled HMM fitting, and circular reporting. Once the audio dataset and SLP annotations are supplied, the automated experiment suite will populate validated speaker-independent benchmarks.}
+
+\end{document}

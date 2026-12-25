@@ -17,23 +17,26 @@ N_MFCC = 13
 
 def extract_features(audio_segment, sr=16000):
     """
-    Extract a 47-dimensional feature vector from an audio segment.
+    Extract a 53-dimensional feature vector from an audio segment.
 
     Features:
         - MFCC (13 coefficients, mean across frames)
         - Delta MFCC (13, mean across frames)
         - Delta-Delta MFCC (13, mean across frames)
-        - Pitch: mean and std of fundamental frequency
-        - Energy: mean and std of RMS energy
-        - Zero Crossing Rate: mean and std
-        - Spectral Centroid: mean and std
+        - Pitch: mean and std of fundamental frequency (2)
+        - Energy: mean and std of RMS energy (2)
+        - Zero Crossing Rate: mean and std (2)
+        - Spectral Centroid: mean and std (2)
+        - Spectral Bandwidth: mean and std (2)
+        - Spectral Flatness: mean and std (2)
+        - Spectral Rolloff: mean and std (2)
 
     Args:
         audio_segment: numpy array of audio samples
         sr: sample rate
 
     Returns:
-        numpy array of shape (47,)
+        numpy array of shape (53,)
     """
     # Ensure float32
     audio_segment = audio_segment.astype(np.float32)

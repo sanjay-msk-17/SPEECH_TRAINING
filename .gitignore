@@ -15,6 +15,12 @@ real input/
 # VS Code
 .vscode/
 
+# Virtual environments
+.venv/
+
+# Generated v2 models
+models_v2/
+
 # Windows / macOS
 Thumbs.db
 .DS_Store

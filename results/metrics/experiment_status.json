@@ -1,0 +1,4 @@
+{
+  "status": "BLOCKED",
+  "reason": "Neither raw audio in '/home/mk/SPEECH_TRAINING/data' nor cached features in '/home/mk/SPEECH_TRAINING/feature_cache' were found. Place dataset audio under data/fluent and data/stutter (or provide feature_cache/*.pkl) to run experiments."
+}

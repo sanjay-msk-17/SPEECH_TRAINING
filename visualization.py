@@ -252,12 +252,12 @@ if __name__ == "__main__":
     TEST_SIZE   = 0.20
 
     print("Loading cached features and labels...")
-    features, metadataList = load_all_cached_features()
+    features, metadataList, lengths = load_all_cached_features()
     features = np.nan_to_num(features, nan=0.0, posinf=0.0, neginf=0.0)
 
     print("Regenerating pseudo labels using saved HMM...")
     hmm = joblib.load('models/hmm_model.pkl')
-    pseudo_labels, _ = generate_pseudo_labels(hmm, features, metadataList)
+    pseudo_labels, _, _ = generate_pseudo_labels(hmm, features, metadataList, lengths=lengths)
 
     print("Loading saved label encoder...")
     le = joblib.load('models/label_encoder.pkl')
